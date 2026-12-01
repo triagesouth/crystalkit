@@ -7,3 +7,10 @@ pluginManagement {
 }
 
 rootProject.name = 'crystalkit'
+
+include 'common'
+// every folder in versions/ is one minecraft version
+file('versions').listFiles().findAll { it.isDirectory() }.each { dir ->
+	include ":${dir.name}"
+	project(":${dir.name}").projectDir = dir
+}

@@ -1,0 +1,10 @@
+{
+	"schemaVersion": 1,
+	"id": "crystalkit-test",
+	"version": "1.0.0",
+	"name": "crystalkit tests",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": ["io.github.triagesouth.crystalkit.test.CrystalKitClientTest"]
+	}
+}

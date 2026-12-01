@@ -1,38 +1,89 @@
+// one subproject per minecraft version (versions/<mc>/gradle.properties).
+// every version builds from common/ plus the src/<group>/ folders listed in its "groups" property,
+// so the code that's the same everywhere only exists once.
+
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'net.fabricmc.fabric-loom' version '1.19.6' apply false
+	id 'net.fabricmc.fabric-loom-remap' version '1.19.6' apply false
 }
 
-dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-
-	testImplementation platform('org.junit:junit-bom:6.1.3')
-	testImplementation 'org.junit.jupiter:junit-jupiter'
-	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
-processResources {
-	def version = project.version
-	inputs.property "version", version
-	filesMatching("fabric.mod.json") {
-		expand "version": version
+project(':common') {
+	apply plugin: 'java-library'
+	repositories { mavenCentral() }
+	dependencies {
+		compileOnly 'com.google.code.gson:gson:2.11.0'
+		testImplementation 'com.google.code.gson:gson:2.11.0'
+		testImplementation platform('org.junit:junit-bom:6.1.3')
+		testImplementation 'org.junit.jupiter:junit-jupiter'
+		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	}
+	tasks.withType(JavaCompile).configureEach { options.release = 21 }
+	test { useJUnitPlatform() }
 }
 
-java {
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
+configure(subprojects.findAll { it.path != ':common' }) { p ->
+	String mc = p.minecraft_version
+	// up to 1.21.11 the game is obfuscated and needs remapping, from 26.1 on it ships with real names
+	boolean remap = !mc.startsWith('26')
+	apply plugin: remap ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
 
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-}
+	base.archivesName = 'crystalkit'
+	version = "${rootProject.mod_version}+${mc}"
 
-test {
-	useJUnitPlatform()
-}
+	dependencies {
+		minecraft "com.mojang:minecraft:${mc}"
+		if (remap) {
+			mappings p.loom.officialMojangMappings()
+			modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+			modImplementation "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}"
+		} else {
+			implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+			implementation "net.fabricmc.fabric-api:fabric-api:${p.fabric_api_version}"
+		}
+	}
 
-jar {
-	from("LICENSE")
+	List<String> groups = (p.findProperty('groups') ?: '').split(',').findAll { it }
+	List<File> javaDirs = [rootProject.file('common/src/main/java')] + groups.collect { rootProject.file("src/$it/java") }
+	sourceSets.main.java.srcDirs = javaDirs
+	sourceSets.main.resources.srcDirs = [rootProject.file('src/main/resources')]
+
+	int javaVersion = p.java_version as int
+	java {
+		sourceCompatibility = JavaVersion.toVersion(javaVersion)
+		targetCompatibility = JavaVersion.toVersion(javaVersion)
+	}
+	tasks.withType(JavaCompile).configureEach { options.release = javaVersion }
+
+	// every class in a mixin/ folder of the included groups goes into the mixin config
+	List<String> mixins = javaDirs.collectMany { dir ->
+		File m = new File(dir, 'io/github/triagesouth/crystalkit/mixin')
+		m.isDirectory() ? m.listFiles().findAll { it.name.endsWith('.java') }.collect { it.name - '.java' } : []
+	}.sort()
+
+	processResources {
+		def props = [
+			version : p.version,
+			mc_range: p.findProperty('mc_range') ?: mc,
+			java    : javaVersion,
+			mixins  : mixins.collect { "\"$it\"" }.join(', '),
+		]
+		inputs.properties props
+		filesMatching(['fabric.mod.json', 'crystalkit.mixins.json']) { expand props }
+	}
+
+	jar { from(rootProject.file('LICENSE')) }
+
+	// ./gradlew :<version>:runClientGameTest -Pgametest starts the real game and runs src/gametest.
+	// fabric's client gametest api exists from 1.21.4 on
+	if (rootProject.hasProperty('gametest') && p.hasProperty('gametest_supported')) {
+		p.fabricApi.configureTests {
+			createSourceSet = true
+			modId = 'crystalkit-test'
+			enableGameTests = false
+			enableClientGameTests = true
+			username = 'crystalkit'
+		}
+		p.sourceSets.gametest.java.srcDirs = [rootProject.file('src/gametest/java')]
+		p.sourceSets.gametest.resources.srcDirs = [rootProject.file('src/gametest/resources')]
+	}
 }
