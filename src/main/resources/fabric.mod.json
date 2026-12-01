@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "crystalkit",
+	"version": "${version}",
+	"name": "crystalkit",
+	"description": "Client side tweaks for crystal PvP: faster crystals, pop counter, totem count, low fire, less explosion lag.",
+	"authors": ["Doomsday"],
+	"contact": {
+		"sources": "https://github.com/triagesouth/crystalkit"
+	},
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["io.github.triagesouth.crystalkit.CrystalKit"]
+	},
+	"mixins": ["crystalkit.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
